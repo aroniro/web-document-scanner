@@ -1,13 +1,32 @@
 import { createDetector, type Detector } from "./detector";
 import { applyFilter } from "./filters";
 import { FULL_QUAD, outputSize, rotateQuad, warp } from "./geometry";
-import type { Job, Reply } from "./protocol";
+import type { DetectJob, DetectReply, Job, Reply } from "./protocol";
 
 const MAX_SOURCE = 3200;
 const MAX_OUTPUT = 2480;
 const THUMB = 480;
 
 let detector: Promise<Detector> | null = null;
+
+function getDetector(job: Job | DetectJob) {
+  detector ??= createDetector(job.baseUrl, job.accelerator).catch((error) => {
+    detector = null;
+    throw error;
+  });
+  return detector;
+}
+
+async function detectFrame(job: DetectJob): Promise<DetectReply> {
+  try {
+    const d = await getDetector(job);
+    return { id: job.id, ok: true, quad: await d.detect(job.frame), accelerator: d.accelerator };
+  } catch (error) {
+    return { id: job.id, ok: false, error: String(error) };
+  } finally {
+    job.frame.close();
+  }
+}
 
 async function process(job: Job): Promise<Reply> {
   let bitmap: ImageBitmap;
@@ -26,11 +45,7 @@ async function process(job: Job): Promise<Reply> {
   const sourceContext = source.getContext("2d", { willReadFrequently: true })!;
   try {
     if (!quad) {
-      detector ??= createDetector(job.baseUrl, job.accelerator).catch((error) => {
-        detector = null;
-        throw error;
-      });
-      const d = await detector;
+      const d = await getDetector(job);
       accelerator = d.accelerator;
       const detected = await d.detect(bitmap);
       found = detected !== null;
@@ -57,7 +72,8 @@ async function process(job: Job): Promise<Reply> {
   return { id: job.id, ok: true, page, thumb, quad, found, accelerator };
 }
 
-self.onmessage = async (event: MessageEvent<Job>) => {
+self.onmessage = async (event: MessageEvent<Job | DetectJob>) => {
+  if (event.data.kind === "detect") return self.postMessage(await detectFrame(event.data));
   let reply: Reply;
   try {
     reply = await process(event.data);

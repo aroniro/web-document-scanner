@@ -1,0 +1,139 @@
+import { createAutoCapture } from "./auto-capture";
+import type { Quad } from "./geometry";
+import type { DetectReply } from "./protocol";
+
+const LOOK = 32;
+
+function explain(error: unknown): Error {
+  const name = (error as Error).name;
+  if (name === "NotAllowedError")
+    return new Error("카메라 권한이 필요합니다. 브라우저 설정에서 허용하거나 사진 선택을 쓰세요.");
+  if (name === "NotFoundError") return new Error("카메라를 찾지 못했습니다. 사진 선택을 쓰세요.");
+  return new Error("카메라를 열 수 없습니다. 사진 선택을 쓰세요.");
+}
+
+/** 카메라 화면을 열고, 닫으면 찍은 순서대로 사진을 돌려준다. */
+export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectReply>): Promise<File[]> {
+  const dialog = document.createElement("dialog");
+  dialog.className = "editor camera";
+  dialog.innerHTML = `
+    <p class="hint">카메라 여는 중</p>
+    <div class="stage"><video playsinline muted></video>
+      <svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon></polygon></svg></div>
+    <menu><label><input type="checkbox" class="auto" checked /> 자동</label>
+      <button class="shutter primary" disabled>촬영</button><button class="done">닫기</button></menu>`;
+  document.body.append(dialog);
+  const find = <T extends Element>(selector: string) => dialog.querySelector<T>(selector)!;
+  const video = find<HTMLVideoElement>("video");
+  const polygon = find<SVGPolygonElement>("polygon");
+  const hint = find<HTMLElement>(".hint");
+  const shutter = find<HTMLButtonElement>(".shutter");
+  const done = find<HTMLButtonElement>(".done");
+  const auto = find<HTMLInputElement>(".auto");
+  const debug = new URLSearchParams(location.search).has("debug");
+
+  let open = true;
+  const closed = new Promise<void>((resolve) => dialog.addEventListener("close", () => resolve()));
+  const close = () => dialog.open && dialog.close();
+  dialog.addEventListener("close", () => (open = false));
+  done.addEventListener("click", close);
+  const onHidden = () => document.hidden && close();
+  document.addEventListener("visibilitychange", onHidden);
+  dialog.showModal();
+
+  let stream: MediaStream | null = null;
+  const release = () => {
+    stream?.getTracks().forEach((track) => track.stop());
+    document.removeEventListener("visibilitychange", onHidden);
+    dialog.remove();
+  };
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+    });
+    if (!open) {
+      release();
+      return [];
+    }
+    video.srcObject = stream;
+    await video.play();
+  } catch (error) {
+    close();
+    release();
+    throw explain(error);
+  }
+
+  const shots: Promise<File>[] = [];
+  const machine = createAutoCapture();
+  const small = document.createElement("canvas");
+  small.width = small.height = LOOK;
+  const smallContext = small.getContext("2d", { willReadFrequently: true })!;
+  let latest: Quad | null = null;
+
+  const look = () => {
+    smallContext.drawImage(video, 0, 0, LOOK, LOOK);
+    const rgba = smallContext.getImageData(0, 0, LOOK, LOOK).data;
+    return Uint8Array.from({ length: LOOK * LOOK }, (_, i) => (rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3);
+  };
+
+  function capture() {
+    machine.captured(latest, look());
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")!.drawImage(video, 0, 0);
+    const name = `camera-${shots.length + 1}.jpg`;
+    shots.push(
+      new Promise((resolve) =>
+        canvas.toBlob(
+          (blob) => {
+            canvas.width = canvas.height = 1;
+            resolve(new File(blob ? [blob] : [], name, { type: "image/jpeg" }));
+          },
+          "image/jpeg",
+          0.95,
+        ),
+      ),
+    );
+    done.textContent = `완료 (${shots.length})`;
+    find(".stage").animate([{ opacity: 0.2 }, { opacity: 1 }], 250);
+  }
+
+  shutter.addEventListener("click", capture);
+  shutter.disabled = false;
+  hint.textContent = "검출 준비 중";
+
+  void (async () => {
+    while (open) {
+      // 앞 응답이 온 뒤에만 다음 프레임을 보내므로 느린 기기에서도 밀리지 않는다.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      if (!open || !video.videoWidth) continue;
+      const started = performance.now();
+      const reply = await detect(await createImageBitmap(video));
+      if (!open) break;
+      if (!reply.ok) {
+        hint.textContent = "테두리를 찾을 수 없습니다. 촬영 버튼은 쓸 수 있습니다.";
+        console.warn(reply.error);
+        break;
+      }
+      latest = reply.quad;
+      polygon.setAttribute("points", latest ? latest.map((p) => p.join(",")).join(" ") : "");
+      hint.textContent =
+        (latest ? (auto.checked ? "그대로 유지하세요" : "문서를 찾았습니다") : "문서를 비춰 주세요") +
+        (debug
+          ? ` · ${Math.round(performance.now() - started)}ms · ${video.videoWidth}x${video.videoHeight} · ${reply.accelerator}`
+          : "");
+      if (machine.update(latest, look(), performance.now()) && auto.checked) capture();
+    }
+  })().catch((error) => {
+    console.warn(error);
+    hint.textContent = "테두리 검출이 멈췄습니다. 촬영 버튼은 쓸 수 있습니다.";
+  });
+
+  await closed;
+  const files = await Promise.all(shots);
+  release();
+  return files.filter((f) => f.size > 0);
+}

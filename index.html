@@ -11,7 +11,10 @@
   <body>
     <header>
       <h1>문서 스캐너</h1>
-      <label class="button primary">사진 선택<input id="files" type="file" accept="image/*" multiple /></label>
+      <div class="actions">
+        <button id="camera">카메라</button>
+        <label class="button primary">사진 선택<input id="files" type="file" accept="image/*" multiple /></label>
+      </div>
     </header>
     <p id="status" role="status">사진은 이 기기 안에서만 처리됩니다.</p>
     <main><ol id="pages"></ol></main>

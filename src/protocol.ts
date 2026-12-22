@@ -2,6 +2,7 @@ import type { Filter } from "./filters";
 import type { Quad } from "./geometry";
 
 export interface Job {
+  kind: "page";
   id: number;
   file: Blob;
   /** null이면 문서 영역을 새로 찾는다. */
@@ -15,3 +16,15 @@ export interface Job {
 export type Reply =
   | { id: number; ok: true; page: Blob; thumb: Blob; quad: Quad; found: boolean; accelerator: string | null }
   | { id: number; ok: false; error: string; unreadable: boolean };
+
+export interface DetectJob {
+  kind: "detect";
+  id: number;
+  frame: ImageBitmap;
+  baseUrl: string;
+  accelerator: "webgpu" | "wasm";
+}
+
+export type DetectReply =
+  | { id: number; ok: true; quad: Quad | null; accelerator: string }
+  | { id: number; ok: false; error: string };

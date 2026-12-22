@@ -1,3 +1,4 @@
+import { openCamera } from "./camera";
 import { canShare, download, toJpegs, toPdf } from "./export";
 import type { Filter } from "./filters";
 import type { Quad } from "./geometry";
@@ -23,7 +24,7 @@ interface Page {
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const list = $<HTMLOListElement>("#pages");
 const filterSelect = $<HTMLSelectElement>("#filter");
-const process = createQueue();
+const queue = createQueue();
 let pages: Page[] = [];
 let accelerator = "";
 let sharing: File[] | null = null;
@@ -35,7 +36,7 @@ function update(page: Page) {
   summary();
   const version = page.version;
   const wanted = () => page.version === version && pages.includes(page);
-  void process({ file: page.file, quad: page.quad, rotation: page.rotation, filter: page.filter }, wanted).then((reply) => {
+  void queue.page({ file: page.file, quad: page.quad, rotation: page.rotation, filter: page.filter }, wanted).then((reply) => {
     if (!reply || !wanted()) return;
     if (reply.ok) {
       if (!page.quad) page.found = reply.found;
@@ -100,9 +101,8 @@ function summary() {
       (accelerator ? ` · ${accelerator === "webgpu" ? "GPU" : "CPU"}` : "");
 }
 
-$<HTMLInputElement>("#files").addEventListener("change", (event) => {
-  const input = event.target as HTMLInputElement;
-  const added = [...(input.files ?? [])].map<Page>((file) => ({
+function addFiles(files: File[]) {
+  const added = files.map<Page>((file) => ({
     file,
     quad: null,
     rotation: 0,
@@ -116,10 +116,19 @@ $<HTMLInputElement>("#files").addEventListener("change", (event) => {
     thumb: "",
     element: document.createElement("li"),
   }));
-  input.value = "";
   pages.push(...added);
   layout();
   added.forEach(update);
+}
+
+$<HTMLInputElement>("#files").addEventListener("change", (event) => {
+  const input = event.target as HTMLInputElement;
+  addFiles([...(input.files ?? [])]);
+  input.value = "";
+});
+
+$("#camera").addEventListener("click", () => {
+  openCamera(queue.detect).then(addFiles, (error: Error) => ($("#status").textContent = error.message));
 });
 
 list.addEventListener("click", async (event) => {

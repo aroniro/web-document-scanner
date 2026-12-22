@@ -1,0 +1,32 @@
+# 문서 스캐너
+
+앨범에서 사진 여러 장을 고르면 문서 영역을 찾아 펴고, 편집해서 PDF/JPEG로 저장하는 웹앱입니다.
+모든 처리는 브라우저 안에서 하며 사진을 서버로 보내지 않습니다.
+
+## 실행
+
+```
+npm install
+npm run dev      # 개발 서버
+npm test         # 단위 테스트
+npm run build    # dist/ 생성
+npm run preview  # 빌드 결과 확인
+```
+
+`?accel=wasm`을 주소에 붙이면 GPU 대신 CPU로 처리합니다.
+
+## 배포 (GitHub Pages)
+
+1. 공개 저장소의 `main` 브랜치에 올립니다.
+2. 저장소 Settings → Pages → Source를 "GitHub Actions"로 바꿉니다.
+3. Actions의 `pages` 작업이 끝나면 `https://<사용자>.github.io/<저장소>/` 를 폰에서 엽니다.
+
+`dist/`는 다른 HTTPS 정적 호스팅에 그대로 올려도 됩니다. 폰에서는 HTTPS 주소가 필요합니다.
+
+## 모델과 라이선스
+
+- 세그멘테이션 모델: [fairscan-segmentation-model](https://github.com/pynicolas/fairscan-segmentation-model) v1.2.0 (GPL-3.0, `public/models/`)
+- 추론: [@litertjs/core](https://www.npmjs.com/package/@litertjs/core) (Apache-2.0)
+- PDF: [pdf-lib](https://github.com/Hopding/pdf-lib) (MIT)
+
+이 프로젝트는 GPL-3.0입니다. [LICENSE](LICENSE)를 보세요.

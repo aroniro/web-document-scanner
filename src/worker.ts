@@ -1,0 +1,68 @@
+import { createDetector, type Detector } from "./detector";
+import { applyFilter } from "./filters";
+import { FULL_QUAD, outputSize, rotateQuad, warp } from "./geometry";
+import type { Job, Reply } from "./protocol";
+
+const MAX_SOURCE = 3200;
+const MAX_OUTPUT = 2480;
+const THUMB = 480;
+
+let detector: Promise<Detector> | null = null;
+
+async function process(job: Job): Promise<Reply> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(job.file, { imageOrientation: "from-image" });
+  } catch {
+    return { id: job.id, ok: false, error: "열 수 없는 이미지", unreadable: true };
+  }
+  let quad = job.quad;
+  let found = true;
+  let accelerator: string | null = null;
+  const scale = Math.min(1, MAX_SOURCE / Math.max(bitmap.width, bitmap.height));
+  const sw = Math.round(bitmap.width * scale);
+  const sh = Math.round(bitmap.height * scale);
+  const source = new OffscreenCanvas(sw, sh);
+  const sourceContext = source.getContext("2d", { willReadFrequently: true })!;
+  try {
+    if (!quad) {
+      detector ??= createDetector(job.baseUrl, job.accelerator).catch((error) => {
+        detector = null;
+        throw error;
+      });
+      const d = await detector;
+      accelerator = d.accelerator;
+      const detected = await d.detect(bitmap);
+      found = detected !== null;
+      quad = detected ?? FULL_QUAD;
+    }
+    sourceContext.drawImage(bitmap, 0, 0, sw, sh);
+  } finally {
+    bitmap.close();
+  }
+  const rotated = rotateQuad(quad, job.rotation);
+  const { width, height } = outputSize(rotated, sw, sh, MAX_OUTPUT);
+  const pixels = warp(sourceContext.getImageData(0, 0, sw, sh).data, sw, sh, rotated, width, height);
+  source.width = source.height = 1;
+  applyFilter(pixels, width, height, job.filter);
+
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
+  const page = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+  const ratio = Math.min(1, THUMB / Math.max(width, height));
+  const small = new OffscreenCanvas(Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio)));
+  small.getContext("2d")!.drawImage(canvas, 0, 0, small.width, small.height);
+  const thumb = await small.convertToBlob({ type: "image/jpeg", quality: 0.8 });
+  canvas.width = canvas.height = 1;
+  return { id: job.id, ok: true, page, thumb, quad, found, accelerator };
+}
+
+self.onmessage = async (event: MessageEvent<Job>) => {
+  let reply: Reply;
+  try {
+    reply = await process(event.data);
+  } catch (error) {
+    reply = { id: event.data.id, ok: false, error: String(error), unreadable: false };
+  }
+  self.postMessage(reply);
+};

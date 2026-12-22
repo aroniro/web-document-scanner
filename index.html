@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f766e" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" />
+    <title>문서 스캐너</title>
+  </head>
+  <body>
+    <header>
+      <h1>문서 스캐너</h1>
+      <label class="button primary">사진 선택<input id="files" type="file" accept="image/*" multiple /></label>
+    </header>
+    <p id="status" role="status">사진은 이 기기 안에서만 처리됩니다.</p>
+    <main><ol id="pages"></ol></main>
+    <footer id="bar" hidden>
+      <label>필터
+        <select id="filter">
+          <option value="original">원본</option>
+          <option value="auto" selected>자동 보정</option>
+          <option value="gray">회색조</option>
+          <option value="bw">흑백</option>
+        </select>
+      </label>
+      <button id="apply-all">전체 적용</button>
+      <button id="pdf" class="primary">PDF 저장</button>
+      <button id="jpg">JPEG 저장</button>
+      <button id="share">공유</button>
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

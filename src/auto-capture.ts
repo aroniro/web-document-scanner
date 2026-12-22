@@ -1,6 +1,6 @@
 import type { Quad } from "./geometry";
 
-const STABLE_MS = 1000;
+const STABLE_MS = 700;
 const STILL = 0.02;
 const MOVED = 0.1;
 const LOST_MS = 500;

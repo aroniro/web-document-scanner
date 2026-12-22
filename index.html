@@ -19,18 +19,20 @@
     <p id="status" role="status">사진은 이 기기 안에서만 처리됩니다.</p>
     <main><ol id="pages"></ol></main>
     <footer id="bar" hidden>
-      <label>필터
-        <select id="filter">
+      <div class="row">
+        <select id="filter" aria-label="필터">
           <option value="original">원본</option>
           <option value="auto" selected>자동 보정</option>
           <option value="gray">회색조</option>
           <option value="bw">흑백</option>
         </select>
-      </label>
-      <button id="apply-all">전체 적용</button>
-      <button id="pdf" class="primary">PDF 저장</button>
-      <button id="jpg">JPEG 저장</button>
-      <button id="share">공유</button>
+        <button id="apply-all">전체 적용</button>
+      </div>
+      <div class="row">
+        <button id="pdf" class="primary">PDF 저장</button>
+        <button id="jpg">JPEG</button>
+        <button id="share">공유</button>
+      </div>
     </footer>
     <script type="module" src="./src/main.ts"></script>
   </body>

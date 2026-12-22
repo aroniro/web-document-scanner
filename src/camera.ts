@@ -20,8 +20,8 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     <p class="hint">카메라 여는 중</p>
     <div class="stage"><video playsinline muted></video>
       <svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon></polygon></svg></div>
-    <menu><label><input type="checkbox" class="auto" checked /> 자동</label>
-      <button class="shutter primary" disabled>촬영</button><button class="done">닫기</button></menu>`;
+    <menu><label class="toggle"><input type="checkbox" class="auto" checked /><span>자동</span></label>
+      <button class="shutter" aria-label="촬영" disabled></button><button class="done">닫기</button></menu>`;
   document.body.append(dialog);
   const find = <T extends Element>(selector: string) => dialog.querySelector<T>(selector)!;
   const video = find<HTMLVideoElement>("video");
@@ -114,7 +114,7 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
       const reply = await detect(await createImageBitmap(video));
       if (!open) break;
       if (!reply.ok) {
-        hint.textContent = "테두리를 찾을 수 없습니다. 촬영 버튼은 쓸 수 있습니다.";
+        hint.textContent = "테두리를 찾을 수 없습니다. 셔터 버튼은 쓸 수 있습니다.";
         console.warn(reply.error);
         break;
       }
@@ -129,7 +129,7 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     }
   })().catch((error) => {
     console.warn(error);
-    hint.textContent = "테두리 검출이 멈췄습니다. 촬영 버튼은 쓸 수 있습니다.";
+    hint.textContent = "테두리 검출이 멈췄습니다. 셔터 버튼은 쓸 수 있습니다.";
   });
 
   await closed;

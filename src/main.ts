@@ -2,6 +2,7 @@ import { openCamera } from "./camera";
 import { canShare, download, toJpegs, toPdf } from "./export";
 import type { Filter } from "./filters";
 import type { Quad } from "./geometry";
+import { icons } from "./icons";
 import { editQuad } from "./quad-editor";
 import { createQueue } from "./queue";
 import "./style.css";
@@ -63,16 +64,17 @@ function render(page: Page) {
   page.element.innerHTML = `
     <div class="preview">${
       page.thumb ? `<img src="${page.thumb}" alt="${index}쪽" />` : page.state === "failed" ? "" : '<span class="spinner"></span>'
-    }<b>${index}</b></div>
+    }<b>${index}</b>
+      <button class="chip remove" data-act="delete" title="삭제" aria-label="삭제">${icons.close}</button>
+      <button class="chip prev" data-act="prev" title="앞으로" aria-label="앞으로" ${index === 1 ? "hidden" : ""}>${icons.prev}</button>
+      <button class="chip next" data-act="next" title="뒤로" aria-label="뒤로" ${index === pages.length ? "hidden" : ""}>${icons.next}</button>
+    </div>
     <p>${
       page.state === "failed" ? "⚠ 실패" : done && !page.found ? "⚠ 모서리 확인 필요" : done ? "완료" : "처리 중"
     }</p>
     <menu>
-      <button data-act="prev" title="앞으로" ${index === 1 ? "disabled" : ""}>◀</button>
-      <button data-act="next" title="뒤로" ${index === pages.length ? "disabled" : ""}>▶</button>
-      <button data-act="edit" title="모서리 수정" ${done ? "" : "disabled"}>✂</button>
-      <button data-act="rotate" title="회전" ${done ? "" : "disabled"}>⟳</button>
-      <button data-act="delete" title="삭제">✕</button>
+      <button data-act="edit" title="모서리 수정" ${done ? "" : "disabled"}>${icons.crop}모서리</button>
+      <button data-act="rotate" title="회전" ${done ? "" : "disabled"}>${icons.rotate}회전</button>
     </menu>`;
   if (page.state === "failed") page.element.querySelector("p")!.title = page.error;
 }

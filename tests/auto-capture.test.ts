@@ -6,11 +6,11 @@ const quad = (dx = 0): Quad => [[0.2 + dx, 0.2], [0.8 + dx, 0.2], [0.8 + dx, 0.8
 const look = (value: number) => new Uint8Array(16).fill(value);
 
 describe("createAutoCapture", () => {
-  it("1초 동안 안정되면 찍는다", () => {
+  it("0.7초 동안 안정되면 찍는다", () => {
     const auto = createAutoCapture();
     expect(auto.update(quad(), look(100), 0)).toBe(false);
-    expect(auto.update(quad(0.005), look(100), 900)).toBe(false);
-    expect(auto.update(quad(), look(100), 1000)).toBe(true);
+    expect(auto.update(quad(0.005), look(100), 600)).toBe(false);
+    expect(auto.update(quad(), look(100), 700)).toBe(true);
   });
 
   it("흔들리면 시간을 다시 잰다", () => {

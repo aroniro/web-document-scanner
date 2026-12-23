@@ -7,6 +7,7 @@ import { editQuad } from "./quad-editor";
 import { createQueue } from "./queue";
 import { load, saveFile, saveOrder, savePage } from "./store";
 import "./style.css";
+import { view } from "./viewer";
 
 interface Page {
   id: string;
@@ -222,6 +223,14 @@ $("#camera").addEventListener("click", () => {
 });
 
 list.addEventListener("click", async (event) => {
+  // 사진을 누르면 크게 본다.
+  const picture = (event.target as HTMLElement).closest(".preview img");
+  if (picture) {
+    const ready = pages.filter((p) => p.state === "done" && p.blob);
+    const at = ready.findIndex((p) => p.element.contains(picture));
+    if (at >= 0) view(ready.map((p) => p.blob!), at);
+    return;
+  }
   const button = (event.target as HTMLElement).closest("button");
   const item = button?.closest("li");
   const index = pages.findIndex((p) => p.element === item);

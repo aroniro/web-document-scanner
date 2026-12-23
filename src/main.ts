@@ -222,13 +222,30 @@ $("#camera").addEventListener("click", () => {
   openCamera(queue.detect).then(addFiles, (error: Error) => ($("#status").textContent = error.message));
 });
 
+async function fixCorners(page: Page) {
+  if (!page.quad) return;
+  const quad = await editQuad(page.file, page.quad);
+  if (!quad) return;
+  page.quad = quad;
+  page.found = true;
+  update(page);
+}
+
 list.addEventListener("click", async (event) => {
   // 사진을 누르면 크게 본다.
   const picture = (event.target as HTMLElement).closest(".preview img");
   if (picture) {
     const ready = pages.filter((p) => p.state === "done" && p.blob);
     const at = ready.findIndex((p) => p.element.contains(picture));
-    if (at >= 0) view(ready.map((p) => p.blob!), at);
+    if (at >= 0)
+      view(
+        ready.map((p) => p.blob!),
+        at,
+        [
+          { label: "모서리 수정", run: (i) => void fixCorners(ready[i]) },
+          { label: "삭제", run: (i) => remove([ready[i]]) },
+        ],
+      );
     return;
   }
   const button = (event.target as HTMLElement).closest("button");
@@ -249,12 +266,8 @@ list.addEventListener("click", async (event) => {
   } else if (act === "rotate") {
     page.rotation = (page.rotation + 1) % 4;
     update(page);
-  } else if (act === "edit" && page.quad) {
-    const quad = await editQuad(page.file, page.quad);
-    if (!quad) return;
-    page.quad = quad;
-    page.found = true;
-    update(page);
+  } else if (act === "edit") {
+    await fixCorners(page);
   }
 });
 

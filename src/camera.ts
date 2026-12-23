@@ -1,6 +1,7 @@
 import { createAutoCapture } from "./auto-capture";
 import type { Quad } from "./geometry";
 import type { DetectReply } from "./protocol";
+import { view } from "./viewer";
 
 const LOOK = 32;
 
@@ -19,7 +20,8 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
   dialog.innerHTML = `
     <p class="hint">카메라 여는 중</p>
     <div class="stage"><video playsinline muted></video>
-      <svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon></polygon></svg></div>
+      <svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon></polygon></svg>
+      <button class="last" aria-label="찍은 사진 보기" hidden><img alt="" /></button></div>
     <menu><label class="toggle"><input type="checkbox" class="auto" checked /><span>자동</span></label>
       <button class="shutter" aria-label="촬영" disabled></button><button class="done">닫기</button></menu>`;
   document.body.append(dialog);
@@ -35,7 +37,10 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
   let open = true;
   const closed = new Promise<void>((resolve) => dialog.addEventListener("close", () => resolve()));
   const close = () => dialog.open && dialog.close();
-  dialog.addEventListener("close", () => (open = false));
+  dialog.addEventListener("close", () => {
+    open = false;
+    document.querySelector<HTMLDialogElement>(".viewer")?.close();
+  });
   done.addEventListener("click", close);
   const onHidden = () => document.hidden && close();
   document.addEventListener("visibilitychange", onHidden);
@@ -81,6 +86,35 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     return Uint8Array.from({ length: LOOK * LOOK }, (_, i) => (rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3);
   };
 
+  const last = find<HTMLButtonElement>(".last");
+  const thumbnail = find<HTMLImageElement>(".last img");
+  let viewing = false;
+
+  /** 셔터 옆 개수와 마지막 사진을 지금 목록에 맞춘다. */
+  function refresh() {
+    done.textContent = shots.length ? `완료 (${shots.length})` : "닫기";
+    last.hidden = !shots.length;
+    void shots.at(-1)?.then((file) => {
+      URL.revokeObjectURL(thumbnail.src);
+      thumbnail.src = URL.createObjectURL(file);
+    });
+  }
+
+  last.addEventListener("click", async () => {
+    viewing = true;
+    const files = await Promise.all(shots);
+    view(files, files.length - 1, [
+      {
+        label: "이 사진 삭제",
+        run: (i) => {
+          shots.splice(i, 1);
+          refresh();
+        },
+      },
+    ]);
+    document.querySelector(".viewer")!.addEventListener("close", () => (viewing = false));
+  });
+
   function capture() {
     machine.captured(latest, look());
     const canvas = document.createElement("canvas");
@@ -100,7 +134,7 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
         ),
       ),
     );
-    done.textContent = `완료 (${shots.length})`;
+    refresh();
     find(".stage").animate([{ opacity: 0.2 }, { opacity: 1 }], 250);
   }
 
@@ -112,11 +146,13 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     while (open) {
       // 앞 응답이 온 뒤에만 다음 프레임을 보내므로 느린 기기에서도 밀리지 않는다.
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      if (!open || !video.videoWidth) continue;
+      // 찍은 사진을 보는 동안에는 자동으로 찍지 않는다.
+      if (!open || viewing || !video.videoWidth) continue;
       const started = performance.now();
       // 모델 입력 크기로 줄여 넘겨 4K 프레임을 옮기는 비용을 줄인다.
       const reply = await detect(await createImageBitmap(video, { resizeWidth: 256, resizeHeight: 256 }));
       if (!open) break;
+      if (viewing) continue;
       if (!reply.ok) {
         hint.textContent = "테두리를 찾을 수 없습니다. 셔터 버튼은 쓸 수 있습니다.";
         console.warn(reply.error);
@@ -138,6 +174,7 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
 
   await closed;
   const files = await Promise.all(shots);
+  URL.revokeObjectURL(thumbnail.src);
   release();
   return files.filter((f) => f.size > 0);
 }

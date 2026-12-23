@@ -4,12 +4,13 @@ const MAX = 6;
 const TAP = 3;
 
 /** 스캔 결과를 크게 본다. 두 손가락이나 휠로 확대하고, 끌어서 옮기고, 두 번 눌러 확대를 오간다. */
-export function view(pages: Blob[], start: number) {
+export function view(pages: Blob[], start: number, actions: { label: string; run: (index: number) => void }[] = []) {
   const dialog = document.createElement("dialog");
   dialog.className = "editor viewer";
   dialog.innerHTML = `
     <p class="hint"></p>
     <div class="frame"><img alt="" draggable="false" /></div>
+    <menu class="actions-row">${actions.map((a, i) => `<button data-action="${i}">${a.label}</button>`).join("")}</menu>
     <menu><button data-act="prev" aria-label="이전 쪽">${icons.prev}</button><button data-act="close">닫기</button>
       <button data-act="next" aria-label="다음 쪽">${icons.next}</button></menu>`;
   document.body.append(dialog);
@@ -94,11 +95,17 @@ export function view(pages: Blob[], start: number) {
   });
 
   dialog.addEventListener("click", (e) => {
-    const act = (e.target as HTMLElement).closest("button")?.dataset.act;
-    if (act === "close") dialog.close();
+    const button = (e.target as HTMLElement).closest("button");
+    const act = button?.dataset.act;
+    if (button?.dataset.action) {
+      dialog.close();
+      actions[Number(button.dataset.action)].run(index);
+    } else if (act === "close") dialog.close();
     else if (act) show(index + (act === "prev" ? -1 : 1));
   });
+  addEventListener("resize", apply);
   dialog.addEventListener("close", () => {
+    removeEventListener("resize", apply);
     URL.revokeObjectURL(image.src);
     dialog.remove();
   });

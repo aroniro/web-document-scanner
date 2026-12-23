@@ -91,7 +91,7 @@ function render(page: Page) {
       <button class="chip next" data-act="next" title="뒤로" aria-label="뒤로" ${index === pages.length ? "hidden" : ""}>${icons.next}</button>
     </div>
     <p>${
-      page.state === "failed" ? "⚠ 실패" : done && !page.found ? "⚠ 모서리 확인 필요" : done ? "완료" : "처리 중"
+      page.state === "failed" ? "⚠ 실패" : done && !page.found ? "⚠ 모서리 확인 필요" : done ? "" : "처리 중"
     }</p>
     <menu>${
       page.state === "failed" && !page.unreadable

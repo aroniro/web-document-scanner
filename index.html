@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f766e" />
+    <meta name="theme-color" content="#f6f7f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e0f11" media="(prefers-color-scheme: dark)" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" />
     <title>문서 스캐너</title>
@@ -17,7 +18,14 @@
       </div>
     </header>
     <p id="status" role="status">사진은 이 기기 안에서만 처리됩니다.</p>
-    <main><ol id="pages"></ol></main>
+    <main>
+      <ol id="pages"></ol>
+      <div id="empty">
+        <img src="./icon.svg" alt="" width="72" height="72" />
+        <h2>스캔할 문서를 추가하세요</h2>
+        <p>카메라로 찍거나 앨범에서 여러 장을 고를 수 있습니다.</p>
+      </div>
+    </main>
     <div id="undo" role="status" hidden><span></span><button>실행 취소</button></div>
     <footer id="bar" hidden>
       <div class="row">

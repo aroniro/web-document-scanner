@@ -1,3 +1,4 @@
+import { zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 
 export async function toPdf(pages: Blob[]): Promise<File> {
@@ -14,6 +15,13 @@ export async function toPdf(pages: Blob[]): Promise<File> {
 export function toJpegs(pages: Blob[]): File[] {
   const name = stamp();
   return pages.map((p, i) => new File([p], `scan-${name}-${String(i + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }));
+}
+
+/** 여러 장은 다운로드를 한 번만 하도록 묶는다. JPEG은 더 줄지 않으므로 압축하지 않는다. */
+export async function toZip(files: File[]): Promise<File> {
+  const entries = await Promise.all(files.map(async (f) => [f.name, new Uint8Array(await f.arrayBuffer())] as const));
+  const bytes = zipSync(Object.fromEntries(entries), { level: 0 });
+  return new File([bytes as Uint8Array<ArrayBuffer>], `scan-${stamp()}.zip`, { type: "application/zip" });
 }
 
 export function download(file: File) {

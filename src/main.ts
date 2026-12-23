@@ -1,13 +1,15 @@
 import { openCamera } from "./camera";
-import { canShare, download, toJpegs, toPdf } from "./export";
+import { canShare, download, toJpegs, toPdf, toZip } from "./export";
 import type { Filter } from "./filters";
 import type { Quad } from "./geometry";
 import { icons } from "./icons";
 import { editQuad } from "./quad-editor";
 import { createQueue } from "./queue";
+import { load, saveFile, saveOrder, savePage } from "./store";
 import "./style.css";
 
 interface Page {
+  id: string;
   file: File;
   quad: Quad | null;
   rotation: number;
@@ -19,6 +21,7 @@ interface Page {
   error: string;
   blob: Blob | null;
   thumb: string;
+  thumbBlob: Blob | null;
   element: HTMLLIElement;
 }
 
@@ -29,12 +32,27 @@ const queue = createQueue();
 let pages: Page[] = [];
 let accelerator = "";
 let sharing: File[] | null = null;
+let undo: { pages: Page[]; timer: number } | null = null;
+
+// 저장된 페이지를 다 읽기 전에 순서를 덮어쓰지 않도록 뒤에 줄 세운다.
+let restored: Promise<unknown> = Promise.resolve();
+const saveFailed = (error: unknown) => {
+  console.warn(error);
+  $("#status").textContent = "임시 저장에 실패했습니다. 새로고침하기 전에 내보내세요.";
+};
+const persist = (save: () => Promise<void>) => void restored.then(save).catch(saveFailed);
+const persistOrder = () => persist(() => saveOrder(pages.map((p) => p.id)));
+const persistPage = ({ id, quad, rotation, filter, found, state, blob, thumbBlob }: Page) => {
+  const ready = state === "done";
+  persist(() => savePage(id, { quad, rotation, filter, found, blob: ready ? blob : null, thumb: ready ? thumbBlob : null }));
+};
 
 function update(page: Page) {
   page.version++;
   page.state = "pending";
   render(page);
   summary();
+  persistPage(page);
   const version = page.version;
   const wanted = () => page.version === version && pages.includes(page);
   void queue.page({ file: page.file, quad: page.quad, rotation: page.rotation, filter: page.filter }, wanted).then((reply) => {
@@ -45,7 +63,9 @@ function update(page: Page) {
       page.blob = reply.page;
       URL.revokeObjectURL(page.thumb);
       page.thumb = URL.createObjectURL(reply.thumb);
+      page.thumbBlob = reply.thumb;
       page.state = "done";
+      persistPage(page);
       accelerator = reply.accelerator ?? accelerator;
     } else {
       page.state = "failed";
@@ -103,25 +123,91 @@ function summary() {
       (accelerator ? ` · ${accelerator === "webgpu" ? "GPU" : "CPU"}` : "");
 }
 
+const createPage = (id: string, file: File): Page => ({
+  id,
+  file,
+  quad: null,
+  rotation: 0,
+  filter: filterSelect.value as Filter,
+  version: 0,
+  state: "pending",
+  found: true,
+  unreadable: false,
+  error: "",
+  blob: null,
+  thumb: "",
+  thumbBlob: null,
+  element: document.createElement("li"),
+});
+
 function addFiles(files: File[]) {
-  const added = files.map<Page>((file) => ({
-    file,
-    quad: null,
-    rotation: 0,
-    filter: filterSelect.value as Filter,
-    version: 0,
-    state: "pending",
-    found: true,
-    unreadable: false,
-    error: "",
-    blob: null,
-    thumb: "",
-    element: document.createElement("li"),
-  }));
+  const added = files.map((file) => createPage(`${Date.now()}-${Math.random().toString(36).slice(2)}`, file));
   pages.push(...added);
   layout();
+  for (const page of added) persist(() => saveFile(page.id, page.file));
+  persistOrder();
   added.forEach(update);
 }
+
+async function restore() {
+  const found = await load();
+  const added = found.map(({ id, file, saved }) => {
+    const page = createPage(id, file);
+    if (!saved) return page;
+    const { thumb, ...values } = saved;
+    Object.assign(page, values);
+    if (saved.blob && thumb) {
+      page.state = "done";
+      page.thumbBlob = thumb;
+      page.thumb = URL.createObjectURL(thumb);
+    }
+    return page;
+  });
+  pages = [...added, ...pages];
+  layout();
+  return added.filter((p) => p.state !== "done");
+}
+
+const loading = restore();
+restored = loading.catch(saveFailed);
+void loading.then((unfinished) => unfinished.forEach(update), () => {});
+
+/** 지운 페이지는 잠깐 동안 되살릴 수 있다. */
+function remove(removed: Page[]) {
+  const before = [...pages];
+  forget();
+  pages = pages.filter((p) => !removed.includes(p));
+  removed.forEach((p) => p.element.remove());
+  undo = { pages: before, timer: window.setTimeout(forget, 6000) };
+  $("#undo").hidden = false;
+  $("#undo span").textContent = `${removed.length}쪽을 삭제했습니다`;
+  layout();
+  persistOrder();
+}
+
+function forget() {
+  if (!undo) return;
+  clearTimeout(undo.timer);
+  for (const page of undo.pages) if (!pages.includes(page)) URL.revokeObjectURL(page.thumb);
+  undo = null;
+  $("#undo").hidden = true;
+}
+
+$("#undo button").addEventListener("click", () => {
+  if (!undo) return;
+  // 그사이 추가한 페이지는 뒤에 남긴다.
+  const before = undo.pages;
+  pages = [...before, ...pages.filter((p) => !before.includes(p))];
+  clearTimeout(undo.timer);
+  undo = null;
+  $("#undo").hidden = true;
+  layout();
+  persistOrder();
+  // 지워진 동안 끝나지 않은 처리는 버려졌으므로 다시 돌린다.
+  pages.filter((p) => p.state === "pending").forEach(update);
+});
+
+$("#clear").addEventListener("click", () => remove(pages));
 
 $<HTMLInputElement>("#files").addEventListener("change", (event) => {
   const input = event.target as HTMLInputElement;
@@ -141,14 +227,12 @@ list.addEventListener("click", async (event) => {
   if (!button || !page) return;
   const act = button.dataset.act;
   if (act === "delete") {
-    URL.revokeObjectURL(page.thumb);
-    page.element.remove();
-    pages.splice(index, 1);
-    layout();
+    remove([page]);
   } else if (act === "prev" || act === "next") {
     const to = index + (act === "prev" ? -1 : 1);
     [pages[index], pages[to]] = [pages[to], pages[index]];
     layout();
+    persistOrder();
   } else if (act === "rotate") {
     page.rotation = (page.rotation + 1) % 4;
     update(page);
@@ -173,7 +257,22 @@ const blobs = () => pages.flatMap((p) => (p.state === "done" && p.blob ? [p.blob
 const report = (error: unknown) => ($("#status").textContent = `내보내기 실패: ${error}`);
 
 $("#pdf").addEventListener("click", () => void toPdf(blobs()).then(download, report));
-$("#jpg").addEventListener("click", () => toJpegs(blobs()).forEach(download));
+$("#jpg").addEventListener("click", async () => {
+  try {
+    const files = toJpegs(blobs());
+    // 폰에서는 공유 창으로 한 번에 사진첩에 저장할 수 있다.
+    if (matchMedia("(pointer: coarse)").matches && canShare(files)) {
+      try {
+        return await navigator.share({ files });
+      } catch (error) {
+        if ((error as Error).name === "AbortError") return;
+      }
+    }
+    download(files.length === 1 ? files[0] : await toZip(files));
+  } catch (error) {
+    report(error);
+  }
+});
 $("#share").addEventListener("click", async () => {
   try {
     const files = sharing ?? [await toPdf(blobs())];

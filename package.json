@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@litertjs/core": "^2.6.0",
+    "fflate": "^0.8.4",
     "pdf-lib": "^1.17.1"
   },
   "devDependencies": {

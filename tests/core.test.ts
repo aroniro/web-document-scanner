@@ -1,3 +1,5 @@
+import { PDFDocument } from "pdf-lib";
+import { toPdf } from "../src/export";
 import { describe, expect, it } from "vitest";
 import { applyFilter } from "../src/filters";
 import { outputSize, rotateQuad, warp, type Point, type Quad } from "../src/geometry";
@@ -91,5 +93,18 @@ describe("applyFilter", () => {
     applyFilter(d, 1, 1, "gray");
     expect(d[0]).toBe(d[1]);
     expect(d[1]).toBe(d[2]);
+  });
+});
+
+describe("pdf", () => {
+  it("모든 쪽을 A4로 만들고 가로 사진은 가로 용지에 놓는다", async () => {
+    // 1x1 JPEG을 만들 수 없으므로 크기만 담은 최소 JPEG 머리를 쓴다.
+    const jpeg = (w: number, h: number) =>
+      new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 17, 0, 0xff, 0xd9])]);
+    const pdf = await PDFDocument.load(await (await toPdf([jpeg(100, 300), jpeg(300, 100)])).arrayBuffer());
+    expect(pdf.getPages().map((p) => [Math.round(p.getWidth()), Math.round(p.getHeight())])).toEqual([
+      [595, 842],
+      [842, 595],
+    ]);
   });
 });

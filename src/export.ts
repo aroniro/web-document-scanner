@@ -1,12 +1,16 @@
 import { zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 
+const A4: [number, number] = [595.28, 841.89];
+
 export async function toPdf(pages: Blob[]): Promise<File> {
   const pdf = await PDFDocument.create();
   for (const page of pages) {
     const image = await pdf.embedJpg(await page.arrayBuffer());
-    const { width, height } = image.scale(72 / 200);
-    pdf.addPage([width, height]).drawImage(image, { x: 0, y: 0, width, height });
+    // A4에 비율을 지켜 가운데 놓는다. 가로가 긴 사진은 가로 용지를 쓴다.
+    const [w, h] = image.width > image.height ? [A4[1], A4[0]] : A4;
+    const { width, height } = image.scaleToFit(w, h);
+    pdf.addPage([w, h]).drawImage(image, { x: (w - width) / 2, y: (h - height) / 2, width, height });
   }
   const bytes = await pdf.save();
   return new File([bytes as Uint8Array<ArrayBuffer>], `scan-${stamp()}.pdf`, { type: "application/pdf" });

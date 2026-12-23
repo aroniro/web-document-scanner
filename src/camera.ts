@@ -42,8 +42,11 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
   dialog.showModal();
 
   let stream: MediaStream | null = null;
+  // 촬영하는 동안 화면이 꺼지지 않게 한다. 지원하지 않거나 거절되면 그냥 둔다.
+  const awake = navigator.wakeLock?.request("screen").catch(() => null);
   const release = () => {
     stream?.getTracks().forEach((track) => track.stop());
+    void awake?.then((lock) => lock?.release());
     document.removeEventListener("visibilitychange", onHidden);
     dialog.remove();
   };
@@ -111,7 +114,8 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
       await new Promise((resolve) => requestAnimationFrame(resolve));
       if (!open || !video.videoWidth) continue;
       const started = performance.now();
-      const reply = await detect(await createImageBitmap(video));
+      // 모델 입력 크기로 줄여 넘겨 4K 프레임을 옮기는 비용을 줄인다.
+      const reply = await detect(await createImageBitmap(video, { resizeWidth: 256, resizeHeight: 256 }));
       if (!open) break;
       if (!reply.ok) {
         hint.textContent = "테두리를 찾을 수 없습니다. 셔터 버튼은 쓸 수 있습니다.";

@@ -92,10 +92,12 @@ function render(page: Page) {
     <p>${
       page.state === "failed" ? "⚠ 실패" : done && !page.found ? "⚠ 모서리 확인 필요" : done ? "완료" : "처리 중"
     }</p>
-    <menu>
-      <button data-act="edit" title="모서리 수정" ${done ? "" : "disabled"}>${icons.crop}모서리</button>
-      <button data-act="rotate" title="회전" ${done ? "" : "disabled"}>${icons.rotate}회전</button>
-    </menu>`;
+    <menu>${
+      page.state === "failed" && !page.unreadable
+        ? `<button class="retry" data-act="retry">${icons.rotate}다시 시도</button>`
+        : `<button data-act="edit" title="모서리 수정" ${done ? "" : "disabled"}>${icons.crop}모서리</button>
+      <button data-act="rotate" title="회전" ${done ? "" : "disabled"}>${icons.rotate}회전</button>`
+    }</menu>`;
   if (page.state === "failed") page.element.querySelector("p")!.title = page.error;
 }
 
@@ -233,6 +235,8 @@ list.addEventListener("click", async (event) => {
     [pages[index], pages[to]] = [pages[to], pages[index]];
     layout();
     persistOrder();
+  } else if (act === "retry") {
+    update(page);
   } else if (act === "rotate") {
     page.rotation = (page.rotation + 1) % 4;
     update(page);
@@ -290,3 +294,6 @@ $("#share").addEventListener("click", async () => {
     report(error);
   }
 });
+
+// 한 번 연 뒤에는 인터넷 없이도 열리게 한다.
+if (import.meta.env.PROD) void navigator.serviceWorker?.register("./sw.js").catch(console.warn);

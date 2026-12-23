@@ -23,6 +23,7 @@ li.done { animation: pop 0.25s ease-out; }
 .preview b { position: absolute; left: 6px; top: 6px; background: #000a; color: #fff; border-radius: 6px; padding: 0 8px; }
 li p { margin: 6px 0; font-size: 0.85rem; text-align: center; }
 li menu { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; padding: 0; }
+li menu .retry { grid-column: 1 / -1; }
 li menu button { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; min-width: 0; font-size: 0.85rem; white-space: nowrap; }
 .chip { position: absolute; width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #000a; color: #fff; }
 .remove { top: 6px; right: 6px; }

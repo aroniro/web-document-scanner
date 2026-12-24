@@ -1,4 +1,4 @@
-import type { DetectJob, DetectReply, Job, Reply } from "./protocol";
+import type { DetectJob, DetectReply, Job, PrepareJob, PrepareReply, Reply } from "./protocol";
 
 // 처음에는 wasm과 모델을 내려받으므로 넉넉히 준다.
 const FIRST_TIMEOUT = 120_000;
@@ -20,7 +20,7 @@ export function createQueue() {
   let accelerator: Job["accelerator"] = forced === "wasm" || !("gpu" in navigator) ? "wasm" : "webgpu";
   const common = () => ({ id: nextId++, accelerator, baseUrl: new URL("./", document.baseURI).href });
 
-  function send<R>(job: Job | DetectJob): Promise<R | Failure> {
+  function send<R>(job: Job | DetectJob | PrepareJob): Promise<R | Failure> {
     worker ??= new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     const current = worker;
     return new Promise((resolve) => {
@@ -59,6 +59,7 @@ export function createQueue() {
   }
 
   return {
+    prepare: () => enqueue<PrepareReply>(() => send<PrepareReply>({ ...common(), kind: "prepare" }), false),
     page: (request: Pick<Job, "file" | "quad" | "rotation" | "filter">, stillWanted: () => boolean) =>
       enqueue<Reply | null>(
         async () => (stillWanted() ? send<Reply>({ ...request, ...common(), kind: "page" }) : null),

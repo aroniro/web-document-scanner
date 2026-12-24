@@ -17,6 +17,16 @@ export type Reply =
   | { id: number; ok: true; page: Blob; thumb: Blob; quad: Quad; found: boolean; accelerator: string | null }
   | { id: number; ok: false; error: string; unreadable: boolean };
 
+/** 첫 스캔 전에 wasm과 모델을 미리 받아 둔다. */
+export interface PrepareJob {
+  kind: "prepare";
+  id: number;
+  baseUrl: string;
+  accelerator: "webgpu" | "wasm";
+}
+
+export type PrepareReply = { id: number; ok: true } | { id: number; ok: false; error: string };
+
 export interface DetectJob {
   kind: "detect";
   id: number;

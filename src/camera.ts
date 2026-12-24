@@ -13,8 +13,19 @@ function explain(error: unknown): Error {
   return new Error("카메라를 열 수 없습니다. 사진 선택을 쓰세요.");
 }
 
+export interface Shot {
+  id: string;
+  file: File;
+}
+
+/** 찍는 즉시 저장해 두는 곳. 탭이 종료돼도 사진이 남는다. */
+export interface Keeper {
+  add(file: File): string;
+  remove(id: string): void;
+}
+
 /** 카메라 화면을 열고, 닫으면 찍은 순서대로 사진을 돌려준다. */
-export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectReply>): Promise<File[]> {
+export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectReply>, keeper: Keeper): Promise<Shot[]> {
   const dialog = document.createElement("dialog");
   dialog.className = "editor camera";
   dialog.innerHTML = `
@@ -73,7 +84,7 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     throw explain(error);
   }
 
-  const shots: Promise<File>[] = [];
+  const shots: Promise<Shot | null>[] = [];
   const machine = createAutoCapture();
   const small = document.createElement("canvas");
   small.width = small.height = LOOK;
@@ -94,19 +105,23 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
   function refresh() {
     done.textContent = shots.length ? `완료 (${shots.length})` : "닫기";
     last.hidden = !shots.length;
-    void shots.at(-1)?.then((file) => {
+    void shots.at(-1)?.then((shot) => {
+      if (!shot) return;
       URL.revokeObjectURL(thumbnail.src);
-      thumbnail.src = URL.createObjectURL(file);
+      thumbnail.src = URL.createObjectURL(shot.file);
     });
   }
 
+  const taken = async () => (await Promise.all(shots)).filter((s) => s !== null);
+
   last.addEventListener("click", async () => {
     viewing = true;
-    const files = await Promise.all(shots);
-    view(files, files.length - 1, [
+    const kept = await taken();
+    view(kept.map((s) => s.file), kept.length - 1, [
       {
         label: "이 사진 삭제",
         run: (i) => {
+          keeper.remove(kept[i].id);
           shots.splice(i, 1);
           refresh();
         },
@@ -127,7 +142,9 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
         canvas.toBlob(
           (blob) => {
             canvas.width = canvas.height = 1;
-            resolve(new File(blob ? [blob] : [], name, { type: "image/jpeg" }));
+            if (!blob) return resolve(null);
+            const file = new File([blob], name, { type: "image/jpeg" });
+            resolve({ id: keeper.add(file), file });
           },
           "image/jpeg",
           0.95,
@@ -187,8 +204,8 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
   });
 
   await closed;
-  const files = await Promise.all(shots);
+  const kept = await taken();
   URL.revokeObjectURL(thumbnail.src);
   release();
-  return files.filter((f) => f.size > 0);
+  return kept;
 }

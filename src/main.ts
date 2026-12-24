@@ -1,4 +1,4 @@
-import { openCamera } from "./camera";
+import { openCamera, type Shot } from "./camera";
 import { canShare, download, toJpegs, toPdf, toZip } from "./export";
 import type { Filter } from "./filters";
 import type { Quad } from "./geometry";
@@ -36,6 +36,7 @@ let selected: Set<Page> | null = null;
 /** 내보내기와 일괄 작업의 대상. 선택 모드에서는 고른 것만. */
 const chosen = () => (selected ? pages.filter((p) => selected!.has(p)) : pages);
 let accelerator = "";
+let preparing = false;
 let sharing: File[] | null = null;
 let undo: { pages: Page[]; timer: number } | null = null;
 
@@ -46,7 +47,9 @@ const saveFailed = (error: unknown) => {
   $("#status").textContent = "임시 저장에 실패했습니다. 새로고침하기 전에 내보내세요.";
 };
 const persist = (save: () => Promise<void>) => void restored.then(save).catch(saveFailed);
-const persistOrder = () => persist(() => saveOrder(pages.map((p) => p.id)));
+/** 카메라에서 찍어 저장했지만 아직 목록에 넣지 않은 사진. */
+let shooting: string[] = [];
+const persistOrder = () => persist(() => saveOrder([...pages.map((p) => p.id), ...shooting]));
 const persistPage = ({ id, quad, rotation, filter, found, state, blob, thumbBlob }: Page) => {
   const ready = state === "done";
   persist(() => savePage(id, { quad, rotation, filter, found, blob: ready ? blob : null, thumb: ready ? thumbBlob : null }));
@@ -126,8 +129,10 @@ function summary() {
   $("#status").textContent = selected
     ? `${picked.length}쪽 선택 · 저장과 공유는 고른 쪽만`
     : !pages.length
-    ? "사진은 이 기기 안에서만 처리됩니다."
-    : `${pending ? "스캔 중" : "스캔 완료"} ${pages.length - pending}/${pages.length}` +
+    ? preparing
+      ? "스캔 준비 중… 처음 한 번은 조금 걸립니다."
+      : "사진은 이 기기 안에서만 처리됩니다."
+    : `${pending ? (preparing ? "스캔 준비 중…" : "스캔 중") : "스캔 완료"} ${pages.length - pending}/${pages.length}` +
       (failed ? ` · 실패 ${failed}` : "") +
       (accelerator ? ` · ${accelerator === "webgpu" ? "GPU" : "CPU"}` : "");
 }
@@ -149,15 +154,23 @@ const createPage = (id: string, file: File): Page => ({
   element: document.createElement("li"),
 });
 
-function addFiles(files: File[]) {
-  const added = files.map((file) => createPage(`${Date.now()}-${Math.random().toString(36).slice(2)}`, file));
+const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** 원본과 순서가 이미 저장된 사진을 목록에 넣고 처리한다. */
+function addPages(entries: Shot[]) {
+  const added = entries.map(({ id, file }) => createPage(id, file));
   pages.push(...added);
   layout();
-  for (const page of added) persist(() => saveFile(page.id, page.file));
   persistOrder();
   added.forEach(update);
   // 새로 넣은 첫 페이지가 보이게 한다.
   added[0]?.element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function addFiles(files: File[]) {
+  const entries = files.map((file) => ({ id: newId(), file }));
+  for (const { id, file } of entries) persist(() => saveFile(id, file));
+  addPages(entries);
 }
 
 async function restore() {
@@ -247,7 +260,25 @@ $<HTMLInputElement>("#files").addEventListener("change", (event) => {
 });
 
 $("#camera").addEventListener("click", () => {
-  openCamera(queue.detect).then(addFiles, (error: Error) => ($("#status").textContent = error.message));
+  openCamera(queue.detect, {
+    add(file) {
+      const id = newId();
+      shooting.push(id);
+      persist(() => saveFile(id, file));
+      persistOrder();
+      return id;
+    },
+    remove(id) {
+      shooting = shooting.filter((s) => s !== id);
+      persistOrder();
+    },
+  }).then(
+    (shots) => {
+      shooting = [];
+      addPages(shots);
+    },
+    (error: Error) => ($("#status").textContent = error.message),
+  );
 });
 
 async function fixCorners(page: Page) {
@@ -392,4 +423,30 @@ $("#share").addEventListener("click", async () => {
 });
 
 // 한 번 연 뒤에는 인터넷 없이도 열리게 한다.
-if (import.meta.env.PROD) void navigator.serviceWorker?.register("./sw.js").catch(console.warn);
+// 처음 방문에서는 서비스 워커가 붙은 뒤에 받아야 wasm과 모델이 저장된다.
+async function controlled() {
+  const sw = navigator.serviceWorker;
+  if (!import.meta.env.PROD || !sw) return;
+  const attached = new Promise((resolve) => {
+    sw.addEventListener("controllerchange", resolve, { once: true });
+    setTimeout(resolve, 5000);
+  });
+  try {
+    await sw.register("./sw.js");
+    if (!sw.controller) await attached;
+  } catch (error) {
+    console.warn(error);
+  }
+}
+
+// 첫 사진을 넣기 전에 wasm과 모델을 받아 둔다. 실패하면 스캔할 때 다시 시도한다.
+// 데이터 절약 모드에서는 쓸 때 받는다.
+const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+preparing = !saveData;
+summary();
+void controlled()
+  .then(() => (saveData ? null : queue.prepare()))
+  .then(() => {
+    preparing = false;
+    summary();
+  });

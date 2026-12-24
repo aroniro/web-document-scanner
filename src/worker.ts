@@ -2,7 +2,7 @@ import { createDetector, type Detector } from "./detector";
 import { applyFilter } from "./filters";
 import { FULL_QUAD, outputSize, rotateQuad, warp } from "./geometry";
 import { refineQuad } from "./refine";
-import type { DetectJob, DetectReply, Job, Reply } from "./protocol";
+import type { DetectJob, DetectReply, Job, PrepareJob, PrepareReply, Reply } from "./protocol";
 
 const MAX_SOURCE = 3200;
 const MAX_OUTPUT = 2480;
@@ -10,12 +10,21 @@ const THUMB = 480;
 
 let detector: Promise<Detector> | null = null;
 
-function getDetector(job: Job | DetectJob) {
+function getDetector(job: Job | DetectJob | PrepareJob) {
   detector ??= createDetector(job.baseUrl, job.accelerator).catch((error) => {
     detector = null;
     throw error;
   });
   return detector;
+}
+
+async function prepare(job: PrepareJob): Promise<PrepareReply> {
+  try {
+    await getDetector(job);
+    return { id: job.id, ok: true };
+  } catch (error) {
+    return { id: job.id, ok: false, error: String(error) };
+  }
 }
 
 async function detectFrame(job: DetectJob): Promise<DetectReply> {
@@ -76,7 +85,8 @@ async function process(job: Job): Promise<Reply> {
   return { id: job.id, ok: true, page, thumb, quad, found, accelerator };
 }
 
-self.onmessage = async (event: MessageEvent<Job | DetectJob>) => {
+self.onmessage = async (event: MessageEvent<Job | DetectJob | PrepareJob>) => {
+  if (event.data.kind === "prepare") return self.postMessage(await prepare(event.data));
   if (event.data.kind === "detect") return self.postMessage(await detectFrame(event.data));
   let reply: Reply;
   try {

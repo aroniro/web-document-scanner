@@ -1,5 +1,5 @@
 import { openCamera, type Shot } from "./camera";
-import { canShare, download, toJpegs, toPdf, toZip } from "./export";
+import { baseName, canShare, download, shrink, toJpegs, toPdf, toZip } from "./export";
 import type { Filter } from "./filters";
 import type { Quad } from "./geometry";
 import { icons } from "./icons";
@@ -28,6 +28,7 @@ interface Page {
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const list = $<HTMLOListElement>("#pages");
+const FILTERS: Record<Filter, string> = { original: "원본", auto: "자동", gray: "회색조", bw: "흑백" };
 const selectedFilter = () => $<HTMLInputElement>("#filter input:checked").value as Filter;
 const queue = createQueue();
 let pages: Page[] = [];
@@ -90,7 +91,8 @@ function render(page: Page) {
   const failed = page.state === "failed";
   const warning = failed ? "실패" : page.state === "done" && !page.found ? "모서리 확인" : "";
   page.element.className = selected?.has(page) ? `${page.state} selected` : page.state;
-  page.element.innerHTML = `
+  // 내용이 같으면 다시 만들지 않는다. 길게 누르는 중에 누른 요소가 바뀌면 끌기가 끊긴다.
+  const html = `
     <div class="preview">${
       page.thumb ? `<img src="${page.thumb}" alt="${index}쪽" />` : failed ? "" : '<span class="spinner"></span>'
     }<b>${index}</b>${warning ? `<em>${warning}</em>` : ""}</div>
@@ -99,6 +101,7 @@ function render(page: Page) {
         ? `<menu>${page.unreadable ? "" : '<button data-act="retry">다시 시도</button>'}<button data-act="delete">삭제</button></menu>`
         : ""
     }`;
+  if (page.element.dataset.html !== html) page.element.innerHTML = page.element.dataset.html = html;
   if (failed) page.element.title = page.error;
 }
 
@@ -253,6 +256,40 @@ $("#rotate-selected").addEventListener("click", () => {
 // 사진을 길게 누르면 그 쪽을 고른 채 선택 모드가 된다.
 let press = { timer: 0, x: 0, y: 0, fired: false };
 const release = () => clearTimeout(press.timer);
+/** 길게 누른 채 움직이면 순서를 바꾼다. */
+let drag: { page: Page; moved: boolean } | null = null;
+
+function dragTo(event: PointerEvent) {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 10) return;
+  drag.moved = true;
+  // 화면 위아래 끝에 가면 따라 내려간다.
+  if (event.clientY < 80) scrollBy(0, -12);
+  else if (event.clientY > innerHeight - 200) scrollBy(0, 12);
+  const item = document.elementFromPoint(event.clientX, event.clientY)?.closest("li");
+  const other = pages.find((p) => p.element === item);
+  if (!other || other === drag.page) return;
+  const from = pages.indexOf(drag.page);
+  const to = pages.indexOf(other);
+  pages.splice(from, 1);
+  pages.splice(to, 0, drag.page);
+  list.insertBefore(drag.page.element, to > from ? other.element.nextSibling : other.element);
+}
+
+function drop() {
+  if (!drag) return;
+  const { page, moved } = drag;
+  drag = null;
+  page.element.classList.remove("dragging");
+  if (!moved) return;
+  setSelection(null);
+  persistOrder();
+}
+
+addEventListener("pointermove", dragTo);
+addEventListener("pointerup", drop);
+addEventListener("pointercancel", drop);
+list.addEventListener("touchmove", (e) => drag && e.preventDefault(), { passive: false });
 $<HTMLInputElement>("#files").addEventListener("change", (event) => {
   const input = event.target as HTMLInputElement;
   addFiles([...(input.files ?? [])]);
@@ -318,6 +355,15 @@ function openViewer(page: Page) {
           void update(ready[i]).then(() => openViewer(ready[i]));
         },
       },
+      {
+        // 이 쪽의 필터만 바꾼다. 아래 필터 막대를 누르면 다시 전체에 적용된다.
+        label: (i) => `${icons.filter}${FILTERS[ready[i].filter]}`,
+        run: (i) => {
+          const order = Object.keys(FILTERS) as Filter[];
+          ready[i].filter = order[(order.indexOf(ready[i].filter) + 1) % order.length];
+          void update(ready[i]).then(() => openViewer(ready[i]));
+        },
+      },
       { label: `${icons.crop}모서리`, run: (i) => void fixCorners(ready[i]) },
       { label: `${icons.prev}앞 순서`, run: (i) => move(ready[i], -1), disabled: first },
       { label: `${icons.next}뒤 순서`, run: (i) => move(ready[i], 1), disabled: last },
@@ -336,6 +382,8 @@ list.addEventListener("pointerdown", (event) => {
     press.fired = true;
     navigator.vibrate?.(30);
     setSelection(new Set([page]));
+    drag = { page, moved: false };
+    page.element.classList.add("dragging");
   }, 500);
 });
 list.addEventListener("pointermove", (e) => Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10 && release());
@@ -367,7 +415,23 @@ $("#filter").addEventListener("change", () => {
   }
 });
 
-const blobs = () => chosen().flatMap((p) => (p.state === "done" && p.blob ? [p.blob] : []));
+const small = $<HTMLInputElement>("#small");
+const fileName = $<HTMLInputElement>("#name");
+small.checked = localStorage.getItem("small") === "1";
+small.addEventListener("change", () => {
+  localStorage.setItem("small", small.checked ? "1" : "0");
+  summary();
+});
+fileName.addEventListener("input", () => summary());
+
+/** 내보낼 이미지. 작은 용량이면 한 장씩 줄인다. */
+async function blobs() {
+  const ready = chosen().flatMap((p) => (p.state === "done" && p.blob ? [p.blob] : []));
+  if (!small.checked) return ready;
+  const reduced: Blob[] = [];
+  for (const blob of ready) reduced.push(await shrink(blob));
+  return reduced;
+}
 const report = (error: unknown) => ($("#status").textContent = `내보내기 실패: ${error}`);
 
 /** 파일을 만드는 동안 누른 버튼에 표시하고 다시 눌리지 않게 한다. */
@@ -386,11 +450,12 @@ async function busy(button: HTMLButtonElement, work: () => Promise<void>) {
 }
 
 $("#pdf").addEventListener("click", (e) =>
-  busy(e.currentTarget as HTMLButtonElement, async () => download(await toPdf(blobs()))),
+  busy(e.currentTarget as HTMLButtonElement, async () => download(await toPdf(await blobs(), baseName(fileName.value)))),
 );
 $("#jpg").addEventListener("click", async () => {
   try {
-    const files = toJpegs(blobs());
+    const name = baseName(fileName.value);
+    const files = toJpegs(await blobs(), name);
     // 폰에서는 공유 창으로 한 번에 사진첩에 저장할 수 있다.
     if (matchMedia("(pointer: coarse)").matches && canShare(files)) {
       try {
@@ -399,14 +464,14 @@ $("#jpg").addEventListener("click", async () => {
         if ((error as Error).name === "AbortError") return;
       }
     }
-    download(files.length === 1 ? files[0] : await toZip(files));
+    download(files.length === 1 ? files[0] : await toZip(files, name));
   } catch (error) {
     report(error);
   }
 });
 $("#share").addEventListener("click", async () => {
   try {
-    const files = sharing ?? [await toPdf(blobs())];
+    const files = sharing ?? [await toPdf(await blobs(), baseName(fileName.value))];
     if (!canShare(files)) return download(files[0]);
     try {
       await navigator.share({ files });

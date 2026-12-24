@@ -4,13 +4,13 @@ const MAX = 6;
 const TAP = 3;
 
 /** 스캔 결과를 크게 본다. 두 손가락이나 휠로 확대하고, 끌어서 옮기고, 두 번 눌러 확대를 오간다. */
-export function view(pages: Blob[], start: number, actions: { label: string; run: (index: number) => void; disabled?: (index: number) => boolean }[] = []) {
+export function view(pages: Blob[], start: number, actions: { label: string | ((index: number) => string); run: (index: number) => void; disabled?: (index: number) => boolean }[] = []) {
   const dialog = document.createElement("dialog");
   dialog.className = "editor viewer";
   dialog.innerHTML = `
     <p class="hint"></p>
     <div class="frame"><img alt="" draggable="false" /></div>
-    <menu class="actions-row">${actions.map((a, i) => `<button data-action="${i}">${a.label}</button>`).join("")}</menu>
+    <menu class="actions-row">${actions.map((a, i) => `<button data-action="${i}"></button>`).join("")}</menu>
     <menu><button data-act="prev" aria-label="이전 쪽">${icons.prev}</button><button data-act="close">닫기</button>
       <button data-act="next" aria-label="다음 쪽">${icons.next}</button></menu>`;
   document.body.append(dialog);
@@ -54,7 +54,11 @@ export function view(pages: Blob[], start: number, actions: { label: string; run
     dialog.querySelector<HTMLButtonElement>('[data-act="next"]')!.disabled = index === pages.length - 1;
     dialog
       .querySelectorAll<HTMLButtonElement>("[data-action]")
-      .forEach((b, i) => (b.disabled = actions[i].disabled?.(index) ?? false));
+      .forEach((b, i) => {
+        const { label, disabled } = actions[i];
+        b.innerHTML = typeof label === "function" ? label(index) : label;
+        b.disabled = disabled?.(index) ?? false;
+      });
   };
   image.addEventListener("load", apply);
 

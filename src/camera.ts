@@ -33,7 +33,8 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     <div class="stage"><video playsinline muted></video>
       <svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon></polygon></svg>
       <button class="last" aria-label="찍은 사진 보기" hidden><img alt="" /></button></div>
-    <menu><label class="toggle"><input type="checkbox" class="auto" checked /><span>자동</span></label>
+    <menu><div class="modes"><label class="toggle"><input type="checkbox" class="auto" checked /><span>자동</span></label>
+      <label class="toggle torch" hidden><input type="checkbox" /><span>손전등</span></label></div>
       <button class="shutter" aria-label="촬영" disabled></button><button class="done">닫기</button></menu>`;
   document.body.append(dialog);
   const find = <T extends Element>(selector: string) => dialog.querySelector<T>(selector)!;
@@ -82,6 +83,22 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     close();
     release();
     throw explain(error);
+  }
+
+  // 손전등은 지원하는 기기(주로 안드로이드)에서만 보인다. 카메라를 끄면 함께 꺼진다.
+  const track = stream.getVideoTracks()[0];
+  if ((track?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch) {
+    const torch = find<HTMLLabelElement>(".torch");
+    const input = find<HTMLInputElement>(".torch input");
+    torch.hidden = false;
+    input.addEventListener("change", () => {
+      track
+        .applyConstraints({ advanced: [{ torch: input.checked } as MediaTrackConstraintSet] })
+        .catch((error) => {
+          console.warn(error);
+          torch.hidden = true;
+        });
+    });
   }
 
   const shots: Promise<Shot | null>[] = [];

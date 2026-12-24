@@ -63,14 +63,26 @@ export async function createDetector(baseUrl: string, preferred: "webgpu" | "was
   }
 
   return {
-    accelerator,
+    get accelerator() {
+      return accelerator;
+    },
     async detect(image) {
       context.drawImage(image, 0, 0, SIZE, SIZE);
       const rgba = context.getImageData(0, 0, SIZE, SIZE).data;
       const input = new Float32Array(SIZE * SIZE * 3);
       for (let p = 0; p < SIZE * SIZE; p++)
         for (let k = 0; k < 3; k++) input[p * 3 + k] = (rgba[p * 4 + k] / 255 - MEAN[k]) / STD[k];
-      const logits = await run(model, input);
+      let logits: Float32Array;
+      try {
+        logits = await run(model, input);
+      } catch (error) {
+        if (accelerator === "wasm") throw error;
+        // 쓰는 도중 GPU가 끊기면 CPU로 바꿔 계속한다.
+        console.warn("WebGPU 처리에 실패해 CPU로 바꿉니다.", error);
+        model = await loadAndCompile(modelUrl, { accelerator: "wasm" });
+        accelerator = "wasm";
+        logits = await run(model, input);
+      }
       // sigmoid(logit) > 0.5 는 logit > 0 과 같다.
       return maskToQuad(Uint8Array.from(logits, (v) => (v > 0 ? 1 : 0)), SIZE, SIZE);
     },

@@ -1,5 +1,9 @@
 import type { DetectJob, DetectReply, Job, Reply } from "./protocol";
 
+// 처음에는 wasm과 모델을 내려받으므로 넉넉히 준다.
+const FIRST_TIMEOUT = 120_000;
+const TIMEOUT = 30_000;
+
 type Failure = { id: number; ok: false; error: string; unreadable: false };
 
 /**
@@ -12,19 +16,30 @@ export function createQueue() {
   let nextId = 0;
   const waiting: (() => Promise<void>)[] = [];
   const forced = new URLSearchParams(location.search).get("accel");
-  const accelerator: Job["accelerator"] = forced === "wasm" || !("gpu" in navigator) ? "wasm" : "webgpu";
+  let ready = false;
+  let accelerator: Job["accelerator"] = forced === "wasm" || !("gpu" in navigator) ? "wasm" : "webgpu";
   const common = () => ({ id: nextId++, accelerator, baseUrl: new URL("./", document.baseURI).href });
 
   function send<R>(job: Job | DetectJob): Promise<R | Failure> {
     worker ??= new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     const current = worker;
     return new Promise((resolve) => {
-      current.onmessage = (event: MessageEvent<R>) => resolve(event.data);
-      current.onerror = (event) => {
+      // 죽었거나 멈춘 Worker는 버리고 다음 작업에서 새로 만든다. 그때는 GPU를 쓰지 않는다.
+      const abandon = (error: string) => {
+        clearTimeout(timer);
         current.terminate();
         worker = null;
-        resolve({ id: job.id, ok: false, error: event.message || "처리 중단", unreadable: false });
+        ready = false;
+        accelerator = "wasm";
+        resolve({ id: job.id, ok: false, error, unreadable: false });
       };
+      const timer = setTimeout(() => abandon("처리 시간 초과"), ready ? TIMEOUT : FIRST_TIMEOUT);
+      current.onmessage = (event: MessageEvent<R & { ok: boolean }>) => {
+        clearTimeout(timer);
+        ready ||= event.data.ok;
+        resolve(event.data);
+      };
+      current.onerror = (event) => abandon(event.message || "처리 중단");
       current.postMessage(job, job.kind === "detect" ? [job.frame] : []);
     });
   }

@@ -139,12 +139,22 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
     find(".stage").animate([{ opacity: 0.2 }, { opacity: 1 }], 250);
   }
 
+  let ended = false;
+  let failures = 0;
+  // 전화나 다른 앱이 카메라를 가져가면 알린다. 찍은 사진은 "완료"로 가져갈 수 있다.
+  stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+    ended = true;
+    shutter.disabled = true;
+    polygon.setAttribute("points", "");
+    hint.textContent = "카메라가 끊겼습니다. 닫고 다시 열어 주세요.";
+  });
+
   shutter.addEventListener("click", capture);
   shutter.disabled = false;
   hint.textContent = "검출 준비 중";
 
   void (async () => {
-    while (open) {
+    while (open && !ended) {
       // 앞 응답이 온 뒤에만 다음 프레임을 보내므로 느린 기기에서도 밀리지 않는다.
       await new Promise((resolve) => requestAnimationFrame(resolve));
       // 찍은 사진을 보는 동안에는 자동으로 찍지 않는다.
@@ -152,13 +162,16 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
       const started = performance.now();
       // 모델 입력 크기로 줄여 넘겨 4K 프레임을 옮기는 비용을 줄인다.
       const reply = await detect(await createImageBitmap(video, { resizeWidth: 256, resizeHeight: 256 }));
-      if (!open) break;
+      if (!open || ended) break;
       if (viewing) continue;
       if (!reply.ok) {
-        hint.textContent = "테두리를 찾을 수 없습니다. 셔터 버튼은 쓸 수 있습니다.";
         console.warn(reply.error);
+        // 한두 번의 실패는 다시 해 본다. 세 번 이어지면 그만둔다.
+        if (++failures < 3) continue;
+        hint.textContent = "테두리를 찾을 수 없습니다. 셔터 버튼은 쓸 수 있습니다.";
         break;
       }
+      failures = 0;
       latest = reply.quad;
       polygon.setAttribute("points", latest ? latest.map((p) => p.join(",")).join(" ") : "");
       hint.textContent =

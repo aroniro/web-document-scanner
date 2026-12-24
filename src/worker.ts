@@ -1,6 +1,7 @@
 import { createDetector, type Detector } from "./detector";
 import { applyFilter } from "./filters";
 import { FULL_QUAD, outputSize, rotateQuad, warp } from "./geometry";
+import { refineQuad } from "./refine";
 import type { DetectJob, DetectReply, Job, Reply } from "./protocol";
 
 const MAX_SOURCE = 3200;
@@ -55,9 +56,12 @@ async function process(job: Job): Promise<Reply> {
   } finally {
     bitmap.close();
   }
+  const sourcePixels = sourceContext.getImageData(0, 0, sw, sh).data;
+  // 새로 검출한 것만 원본에 맞춘다. 사용자가 고친 모서리는 그대로 둔다.
+  if (!job.quad && found) quad = refineQuad(sourcePixels, sw, sh, quad);
   const rotated = rotateQuad(quad, job.rotation);
   const { width, height } = outputSize(rotated, sw, sh, MAX_OUTPUT);
-  const pixels = warp(sourceContext.getImageData(0, 0, sw, sh).data, sw, sh, rotated, width, height);
+  const pixels = warp(sourcePixels, sw, sh, rotated, width, height);
   source.width = source.height = 1;
   applyFilter(pixels, width, height, job.filter);
 

@@ -19,7 +19,10 @@
     </header>
     <div class="summary">
       <p id="status" role="status">사진은 이 기기 안에서만 처리됩니다.</p>
-      <button id="clear" hidden>전체 삭제</button>
+      <div>
+        <button id="all" class="link" hidden>전체 선택</button>
+        <button id="select" class="link" hidden>선택</button>
+      </div>
     </div>
     <main>
       <ol id="pages"></ol>
@@ -37,6 +40,10 @@
         <label><input type="radio" name="filter" value="gray" /><span>회색조</span></label>
         <label><input type="radio" name="filter" value="bw" /><span>흑백</span></label>
       </fieldset>
+      <div class="row" id="selection" hidden>
+        <button id="rotate-selected">회전</button>
+        <button id="delete-selected">삭제</button>
+      </div>
       <div class="row">
         <button id="pdf" class="primary">PDF 저장</button>
         <button id="jpg">JPEG</button>

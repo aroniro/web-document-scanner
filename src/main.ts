@@ -31,6 +31,10 @@ const list = $<HTMLOListElement>("#pages");
 const selectedFilter = () => $<HTMLInputElement>("#filter input:checked").value as Filter;
 const queue = createQueue();
 let pages: Page[] = [];
+/** 선택 모드가 아니면 null. */
+let selected: Set<Page> | null = null;
+/** 내보내기와 일괄 작업의 대상. 선택 모드에서는 고른 것만. */
+const chosen = () => (selected ? pages.filter((p) => selected!.has(p)) : pages);
 let accelerator = "";
 let sharing: File[] | null = null;
 let undo: { pages: Page[]; timer: number } | null = null;
@@ -82,7 +86,7 @@ function render(page: Page) {
   const index = pages.indexOf(page) + 1;
   const failed = page.state === "failed";
   const warning = failed ? "실패" : page.state === "done" && !page.found ? "모서리 확인" : "";
-  page.element.className = page.state;
+  page.element.className = selected?.has(page) ? `${page.state} selected` : page.state;
   page.element.innerHTML = `
     <div class="preview">${
       page.thumb ? `<img src="${page.thumb}" alt="${index}쪽" />` : failed ? "" : '<span class="spinner"></span>'
@@ -106,13 +110,22 @@ function layout() {
 function summary() {
   const pending = pages.filter((p) => p.state === "pending").length;
   const failed = pages.filter((p) => p.state === "failed").length;
-  const ready = pages.length - failed;
-  $("#bar").hidden = $("#clear").hidden = pages.length === 0;
+  const picked = chosen();
+  const ready = picked.filter((p) => p.state !== "failed").length;
+  $("#bar").hidden = $("#select").hidden = pages.length === 0;
   for (const id of ["#pdf", "#jpg", "#share"])
     $<HTMLButtonElement>(id).disabled = pending > 0 || ready === 0;
+  for (const id of ["#rotate-selected", "#delete-selected"]) $<HTMLButtonElement>(id).disabled = !picked.length;
+  $("#select").textContent = selected ? "취소" : "선택";
+  $("#all").hidden = !selected;
+  $("#all").textContent = selected && picked.length === pages.length ? "선택 해제" : "전체 선택";
+  $("#selection").hidden = !selected;
+  $("#filter").hidden = !!selected;
   sharing = null;
   $("#share").textContent = "공유";
-  $("#status").textContent = !pages.length
+  $("#status").textContent = selected
+    ? `${picked.length}쪽 선택 · 저장과 공유는 고른 쪽만`
+    : !pages.length
     ? "사진은 이 기기 안에서만 처리됩니다."
     : `${pending ? "스캔 중" : "스캔 완료"} ${pages.length - pending}/${pages.length}` +
       (failed ? ` · 실패 ${failed}` : "") +
@@ -177,6 +190,7 @@ function remove(removed: Page[]) {
   const before = [...pages];
   forget();
   pages = pages.filter((p) => !removed.includes(p));
+  selected = null;
   removed.forEach((p) => p.element.remove());
   undo = { pages: before, timer: window.setTimeout(forget, 6000) };
   $("#undo").hidden = false;
@@ -207,8 +221,25 @@ $("#undo button").addEventListener("click", () => {
   pages.filter((p) => p.state === "pending").forEach(update);
 });
 
-$("#clear").addEventListener("click", () => remove(pages));
+/** 선택 모드를 켜거나 끄고 화면을 맞춘다. */
+function setSelection(next: Set<Page> | null) {
+  selected = next;
+  layout();
+}
+$("#select").addEventListener("click", () => setSelection(selected ? null : new Set()));
+$("#all").addEventListener("click", () => setSelection(new Set(selected!.size === pages.length ? [] : pages)));
+$("#delete-selected").addEventListener("click", () => remove(chosen()));
+$("#rotate-selected").addEventListener("click", () => {
+  for (const page of chosen()) {
+    if (page.state === "failed") continue;
+    page.rotation = (page.rotation + 1) % 4;
+    void update(page);
+  }
+});
 
+// 사진을 길게 누르면 그 쪽을 고른 채 선택 모드가 된다.
+let press = { timer: 0, x: 0, y: 0, fired: false };
+const release = () => clearTimeout(press.timer);
 $<HTMLInputElement>("#files").addEventListener("change", (event) => {
   const input = event.target as HTMLInputElement;
   addFiles([...(input.files ?? [])]);
@@ -264,11 +295,33 @@ function openViewer(page: Page) {
   );
 }
 
+list.addEventListener("pointerdown", (event) => {
+  release();
+  press = { timer: 0, x: event.clientX, y: event.clientY, fired: false };
+  const item = (event.target as HTMLElement).closest("li");
+  const page = pages.find((p) => p.element === item);
+  if (!page || selected) return;
+  press.timer = window.setTimeout(() => {
+    press.fired = true;
+    navigator.vibrate?.(30);
+    setSelection(new Set([page]));
+  }, 500);
+});
+list.addEventListener("pointermove", (e) => Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10 && release());
+for (const type of ["pointerup", "pointercancel"]) list.addEventListener(type, release);
+list.addEventListener("contextmenu", (e) => e.preventDefault());
+
 list.addEventListener("click", (event) => {
+  if (press.fired) return void (press.fired = false);
   const target = event.target as HTMLElement;
   const item = target.closest("li");
   const page = pages.find((p) => p.element === item);
   if (!page) return;
+  if (selected) {
+    if (!selected.delete(page)) selected.add(page);
+    render(page);
+    return summary();
+  }
   const act = target.closest("button")?.dataset.act;
   if (act === "delete") remove([page]);
   else if (act === "retry") void update(page);
@@ -283,7 +336,7 @@ $("#filter").addEventListener("change", () => {
   }
 });
 
-const blobs = () => pages.flatMap((p) => (p.state === "done" && p.blob ? [p.blob] : []));
+const blobs = () => chosen().flatMap((p) => (p.state === "done" && p.blob ? [p.blob] : []));
 const report = (error: unknown) => ($("#status").textContent = `내보내기 실패: ${error}`);
 
 /** 파일을 만드는 동안 누른 버튼에 표시하고 다시 눌리지 않게 한다. */

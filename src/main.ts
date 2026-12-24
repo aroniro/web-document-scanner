@@ -28,7 +28,7 @@ interface Page {
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const list = $<HTMLOListElement>("#pages");
-const filterSelect = $<HTMLSelectElement>("#filter");
+const selectedFilter = () => $<HTMLInputElement>("#filter input:checked").value as Filter;
 const queue = createQueue();
 let pages: Page[] = [];
 let accelerator = "";
@@ -56,7 +56,7 @@ function update(page: Page) {
   persistPage(page);
   const version = page.version;
   const wanted = () => page.version === version && pages.includes(page);
-  void queue.page({ file: page.file, quad: page.quad, rotation: page.rotation, filter: page.filter }, wanted).then((reply) => {
+  return queue.page({ file: page.file, quad: page.quad, rotation: page.rotation, filter: page.filter }, wanted).then((reply) => {
     if (!reply || !wanted()) return;
     if (reply.ok) {
       if (!page.quad) page.found = reply.found;
@@ -80,26 +80,19 @@ function update(page: Page) {
 
 function render(page: Page) {
   const index = pages.indexOf(page) + 1;
-  const done = page.state === "done";
+  const failed = page.state === "failed";
+  const warning = failed ? "실패" : page.state === "done" && !page.found ? "모서리 확인" : "";
   page.element.className = page.state;
   page.element.innerHTML = `
     <div class="preview">${
-      page.thumb ? `<img src="${page.thumb}" alt="${index}쪽" />` : page.state === "failed" ? "" : '<span class="spinner"></span>'
-    }<b>${index}</b>
-      <button class="chip remove" data-act="delete" title="삭제" aria-label="삭제">${icons.close}</button>
-      <button class="chip prev" data-act="prev" title="앞으로" aria-label="앞으로" ${index === 1 ? "hidden" : ""}>${icons.prev}</button>
-      <button class="chip next" data-act="next" title="뒤로" aria-label="뒤로" ${index === pages.length ? "hidden" : ""}>${icons.next}</button>
-    </div>
-    <p>${
-      page.state === "failed" ? "⚠ 실패" : done && !page.found ? "⚠ 모서리 확인 필요" : done ? "" : "처리 중"
-    }</p>
-    <menu>${
-      page.state === "failed" && !page.unreadable
-        ? `<button class="retry" data-act="retry">${icons.rotate}다시 시도</button>`
-        : `<button data-act="edit" title="모서리 수정" ${done ? "" : "disabled"}>${icons.crop}모서리</button>
-      <button data-act="rotate" title="회전" ${done ? "" : "disabled"}>${icons.rotate}회전</button>`
-    }</menu>`;
-  if (page.state === "failed") page.element.querySelector("p")!.title = page.error;
+      page.thumb ? `<img src="${page.thumb}" alt="${index}쪽" />` : failed ? "" : '<span class="spinner"></span>'
+    }<b>${index}</b>${warning ? `<em>${warning}</em>` : ""}</div>
+    ${
+      failed
+        ? `<menu>${page.unreadable ? "" : '<button data-act="retry">다시 시도</button>'}<button data-act="delete">삭제</button></menu>`
+        : ""
+    }`;
+  if (failed) page.element.title = page.error;
 }
 
 function layout() {
@@ -114,8 +107,8 @@ function summary() {
   const pending = pages.filter((p) => p.state === "pending").length;
   const failed = pages.filter((p) => p.state === "failed").length;
   const ready = pages.length - failed;
-  $("#bar").hidden = pages.length === 0;
-  for (const id of ["#pdf", "#jpg", "#share", "#apply-all"])
+  $("#bar").hidden = $("#clear").hidden = pages.length === 0;
+  for (const id of ["#pdf", "#jpg", "#share"])
     $<HTMLButtonElement>(id).disabled = pending > 0 || ready === 0;
   sharing = null;
   $("#share").textContent = "공유";
@@ -131,7 +124,7 @@ const createPage = (id: string, file: File): Page => ({
   file,
   quad: null,
   rotation: 0,
-  filter: filterSelect.value as Filter,
+  filter: selectedFilter(),
   version: 0,
   state: "pending",
   found: true,
@@ -167,6 +160,8 @@ async function restore() {
     return page;
   });
   pages = [...added, ...pages];
+  const filter = added.at(-1)?.filter;
+  if (filter) $<HTMLInputElement>(`#filter input[value="${filter}"]`).checked = true;
   layout();
   return added.filter((p) => p.state !== "done");
 }
@@ -225,57 +220,64 @@ $("#camera").addEventListener("click", () => {
 async function fixCorners(page: Page) {
   if (!page.quad) return;
   const quad = await editQuad(page.file, page.quad);
-  if (!quad) return;
-  page.quad = quad;
-  page.found = true;
-  update(page);
+  if (quad) {
+    page.quad = quad;
+    page.found = true;
+    await update(page);
+  }
+  openViewer(page);
 }
 
-list.addEventListener("click", async (event) => {
-  // 사진을 누르면 크게 본다.
-  const picture = (event.target as HTMLElement).closest(".preview img");
-  if (picture) {
-    const ready = pages.filter((p) => p.state === "done" && p.blob);
-    const at = ready.findIndex((p) => p.element.contains(picture));
-    if (at >= 0)
-      view(
-        ready.map((p) => p.blob!),
-        at,
-        [
-          { label: "모서리 수정", run: (i) => void fixCorners(ready[i]) },
-          { label: "삭제", run: (i) => remove([ready[i]]) },
-        ],
-      );
-    return;
-  }
-  const button = (event.target as HTMLElement).closest("button");
-  const item = button?.closest("li");
-  const index = pages.findIndex((p) => p.element === item);
-  const page = pages[index];
-  if (!button || !page) return;
-  const act = button.dataset.act;
-  if (act === "delete") {
-    remove([page]);
-  } else if (act === "prev" || act === "next") {
-    const to = index + (act === "prev" ? -1 : 1);
-    [pages[index], pages[to]] = [pages[to], pages[index]];
-    layout();
-    persistOrder();
-  } else if (act === "retry") {
-    update(page);
-  } else if (act === "rotate") {
-    page.rotation = (page.rotation + 1) % 4;
-    update(page);
-  } else if (act === "edit") {
-    await fixCorners(page);
-  }
+function move(page: Page, step: number) {
+  const index = pages.indexOf(page);
+  [pages[index], pages[index + step]] = [pages[index + step], pages[index]];
+  layout();
+  persistOrder();
+  openViewer(page);
+}
+
+/** 페이지를 크게 보며 고친다. 고친 뒤에는 같은 페이지로 돌아온다. */
+function openViewer(page: Page) {
+  const ready = pages.filter((p) => p.state === "done" && p.blob);
+  const at = ready.indexOf(page);
+  if (at < 0 || document.querySelector("dialog")) return;
+  const first = (i: number) => pages.indexOf(ready[i]) === 0;
+  const last = (i: number) => pages.indexOf(ready[i]) === pages.length - 1;
+  view(
+    ready.map((p) => p.blob!),
+    at,
+    [
+      {
+        label: `${icons.rotate}회전`,
+        run: (i) => {
+          ready[i].rotation = (ready[i].rotation + 1) % 4;
+          void update(ready[i]).then(() => openViewer(ready[i]));
+        },
+      },
+      { label: `${icons.crop}모서리`, run: (i) => void fixCorners(ready[i]) },
+      { label: `${icons.prev}앞으로`, run: (i) => move(ready[i], -1), disabled: first },
+      { label: `${icons.next}뒤로`, run: (i) => move(ready[i], 1), disabled: last },
+      { label: `${icons.close}삭제`, run: (i) => remove([ready[i]]) },
+    ],
+  );
+}
+
+list.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const item = target.closest("li");
+  const page = pages.find((p) => p.element === item);
+  if (!page) return;
+  const act = target.closest("button")?.dataset.act;
+  if (act === "delete") remove([page]);
+  else if (act === "retry") void update(page);
+  else openViewer(page);
 });
 
-$("#apply-all").addEventListener("click", () => {
+$("#filter").addEventListener("change", () => {
   for (const page of pages) {
     if (page.unreadable) continue;
-    page.filter = filterSelect.value as Filter;
-    update(page);
+    page.filter = selectedFilter();
+    void update(page);
   }
 });
 

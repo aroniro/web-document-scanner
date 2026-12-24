@@ -4,7 +4,7 @@ const MAX = 6;
 const TAP = 3;
 
 /** 스캔 결과를 크게 본다. 두 손가락이나 휠로 확대하고, 끌어서 옮기고, 두 번 눌러 확대를 오간다. */
-export function view(pages: Blob[], start: number, actions: { label: string; run: (index: number) => void }[] = []) {
+export function view(pages: Blob[], start: number, actions: { label: string; run: (index: number) => void; disabled?: (index: number) => boolean }[] = []) {
   const dialog = document.createElement("dialog");
   dialog.className = "editor viewer";
   dialog.innerHTML = `
@@ -52,6 +52,9 @@ export function view(pages: Blob[], start: number, actions: { label: string; run
     dialog.querySelector(".hint")!.textContent = `${index + 1} / ${pages.length}`;
     dialog.querySelector<HTMLButtonElement>('[data-act="prev"]')!.disabled = index === 0;
     dialog.querySelector<HTMLButtonElement>('[data-act="next"]')!.disabled = index === pages.length - 1;
+    dialog
+      .querySelectorAll<HTMLButtonElement>("[data-action]")
+      .forEach((b, i) => (b.disabled = actions[i].disabled?.(index) ?? false));
   };
   image.addEventListener("load", apply);
 
@@ -99,6 +102,7 @@ export function view(pages: Blob[], start: number, actions: { label: string; run
     const act = button?.dataset.act;
     if (button?.dataset.action) {
       dialog.close();
+      dialog.remove();
       actions[Number(button.dataset.action)].run(index);
     } else if (act === "close") dialog.close();
     else if (act) show(index + (act === "prev" ? -1 : 1));

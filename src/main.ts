@@ -143,6 +143,8 @@ function addFiles(files: File[]) {
   for (const page of added) persist(() => saveFile(page.id, page.file));
   persistOrder();
   added.forEach(update);
+  // 새로 넣은 첫 페이지가 보이게 한다.
+  added[0]?.element.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 async function restore() {
@@ -255,8 +257,8 @@ function openViewer(page: Page) {
         },
       },
       { label: `${icons.crop}모서리`, run: (i) => void fixCorners(ready[i]) },
-      { label: `${icons.prev}앞으로`, run: (i) => move(ready[i], -1), disabled: first },
-      { label: `${icons.next}뒤로`, run: (i) => move(ready[i], 1), disabled: last },
+      { label: `${icons.prev}앞 순서`, run: (i) => move(ready[i], -1), disabled: first },
+      { label: `${icons.next}뒤 순서`, run: (i) => move(ready[i], 1), disabled: last },
       { label: `${icons.close}삭제`, run: (i) => remove([ready[i]]) },
     ],
   );
@@ -284,7 +286,24 @@ $("#filter").addEventListener("change", () => {
 const blobs = () => pages.flatMap((p) => (p.state === "done" && p.blob ? [p.blob] : []));
 const report = (error: unknown) => ($("#status").textContent = `내보내기 실패: ${error}`);
 
-$("#pdf").addEventListener("click", () => void toPdf(blobs()).then(download, report));
+/** 파일을 만드는 동안 누른 버튼에 표시하고 다시 눌리지 않게 한다. */
+async function busy(button: HTMLButtonElement, work: () => Promise<void>) {
+  const label = button.textContent;
+  button.textContent = "만드는 중…";
+  button.disabled = true;
+  try {
+    await work();
+  } catch (error) {
+    report(error);
+  }
+  // 그사이 "한 번 더 눌러 공유"처럼 바뀐 글자는 그대로 둔다.
+  if (button.textContent === "만드는 중…") button.textContent = label;
+  button.disabled = false;
+}
+
+$("#pdf").addEventListener("click", (e) =>
+  busy(e.currentTarget as HTMLButtonElement, async () => download(await toPdf(blobs()))),
+);
 $("#jpg").addEventListener("click", async () => {
   try {
     const files = toJpegs(blobs());

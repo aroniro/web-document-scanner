@@ -61,6 +61,11 @@ export function view(pages: Blob[], start: number, actions: { label: string; run
   const fingers = new Map<number, PointerEvent>();
   let travelled = 0;
   let lastTap = 0;
+  let start1 = { x: 0, y: 0 };
+  let pinched = false;
+  const step = (by: number) => {
+    if (pages[index + by]) show(index + by);
+  };
   const gesture = () => {
     const [a, b = a] = [...fingers.values()];
     return {
@@ -70,7 +75,11 @@ export function view(pages: Blob[], start: number, actions: { label: string; run
     };
   };
   frame.addEventListener("pointerdown", (e) => {
-    if (!fingers.size) travelled = 0;
+    if (!fingers.size) {
+      travelled = 0;
+      pinched = false;
+      start1 = { x: e.clientX, y: e.clientY };
+    } else pinched = true;
     fingers.set(e.pointerId, e);
   });
   frame.addEventListener("pointermove", (e) => {
@@ -85,7 +94,12 @@ export function view(pages: Blob[], start: number, actions: { label: string; run
     else apply();
   });
   const lift = (e: PointerEvent) => {
-    if (!fingers.delete(e.pointerId) || fingers.size || travelled > TAP * 3 || e.type !== "pointerup") return;
+    if (!fingers.delete(e.pointerId) || fingers.size || e.type === "pointercancel") return;
+    // 확대하지 않은 상태에서 옆으로 밀면 쪽을 넘긴다.
+    const dx = e.clientX - start1.x;
+    if (scale === 1 && !pinched && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - start1.y) * 1.5)
+      return step(dx < 0 ? 1 : -1);
+    if (travelled > TAP * 3 || e.type !== "pointerup") return;
     if (e.timeStamp - lastTap < 300) {
       zoom(scale > 1 ? 1 : 3, e.clientX, e.clientY);
       lastTap = 0;
@@ -106,6 +120,10 @@ export function view(pages: Blob[], start: number, actions: { label: string; run
       actions[Number(button.dataset.action)].run(index);
     } else if (act === "close") dialog.close();
     else if (act) show(index + (act === "prev" ? -1 : 1));
+  });
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") step(-1);
+    if (e.key === "ArrowRight") step(1);
   });
   addEventListener("resize", apply);
   dialog.addEventListener("close", () => {

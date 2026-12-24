@@ -135,6 +135,7 @@ export async function openCamera(detect: (frame: ImageBitmap) => Promise<DetectR
       ),
     );
     refresh();
+    navigator.vibrate?.(30);
     find(".stage").animate([{ opacity: 0.2 }, { opacity: 1 }], 250);
   }
 
